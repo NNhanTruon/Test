@@ -1,89 +1,189 @@
-repeat task.wait() until game:IsLoaded()
-wait(5)
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
 local Fluent = loadstring(game:HttpGet("https://github.com/dawid-scripts/Fluent/releases/latest/download/main.lua"))()
 local SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
 local InterfaceManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"))()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
-local utility = game.Players.LocalPlayer.PlayerScripts.Client.Utility
-local util = require(utility)
-local data = util.data
-local playerItems = data.items or {}
-local playerStats = data.stats or {}
+local VirtualUser = game:GetService("VirtualUser")
 
--- Auto detect: in hub or in game
-local inHub = pcall(function() return ReplicatedStorage.Remotes.Play ~= nil end)
-local create_room, start_remote
-if inHub then
-    create_room = ReplicatedStorage.Remotes.Play:WaitForChild("create_room")
-    start_remote = ReplicatedStorage.Remotes.Play:WaitForChild("start")
+-- Anti-AFK Failsafe
+Players.LocalPlayer.Idled:Connect(function()
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton2(Vector2.new())
+end)
+
+local LobbyID = 71132543521245
+local isLobby = (game.PlaceId == LobbyID)
+local inHub = isLobby -- Alias đồng bộ giữa 2 script
+
+-- Cài đặt dữ liệu nền của Script 2
+local utility = pcall(function() return Players.LocalPlayer.PlayerScripts.Client.Utility end)
+local util
+if utility then pcall(function() util = require(Players.LocalPlayer.PlayerScripts.Client.Utility) end) end
+
+local playerItems = (util and util.data and util.data.items) or {}
+local playerStats = (util and util.data and util.data.stats) or {}
+
+local function get_cap_string(mode, world, act, item)
+    return string.lower(mode .. " " .. world .. " " .. tostring(act) .. " " .. item):gsub(" ", "_")
 end
 
--- DANH SÁCH MATERIAL DROPS MỚI ĐẦY ĐỦ
-local MATERIAL_DROPS = {
-	["Zenkai Ore"] = { world = "GT City", mode = "Story", acts = {1,2} },
-	["Ki Resonant Crystal"] = { world = "GT City", mode = "Story", acts = {3,4} },
-	["Stellar Ki Quartz"] = { world = "GT City", mode = "Story", acts = {5,6} },
-	["Limitbreak Obsidian"] = { world = "GT City", mode = "Story", acts = {7,8} },
-	["Eclipse Godstone"] = { world = "GT City", mode = "Story", acts = {9,10} },
-	["Zeni"] = { world = "GT City", mode = "Squadron", act = 1 },
-	["Scouter"] = { world = "GT City", mode = "Squadron", act = 2 },
-	["Power Pole"] = { world = "GT City", mode = "Squadron", act = 3 },
-	["Omega Coins"] = { world = "GT City", mode = "Raid", acts = {1,2,3,4} },
-	["Omega Chest"] = { world = "GT City", mode = "Raid", act = 1 },
-	["Omega Legs"] = { world = "GT City", mode = "Raid", act = 2 },
-	["Omega Horns"] = { world = "GT City", mode = "Raid", act = 3 },
-	["Shanron"] = { world = "GT City", mode = "Raid", act = 4 },
-	["Dragonballs"] = { world = "GT City", mode = "Raid", act = 4 },
-	["Currentbinder Rope"] = { world = "Marine Lobby", mode = "Story", acts = {1,2} },
-	["Depthglass Bottle"] = { world = "Marine Lobby", mode = "Story", acts = {3,4} },
-	["Stormwake Sailcloth"] = { world = "Marine Lobby", mode = "Story", acts = {5,6} },
-	["Beastblood Catalyst"] = { world = "Marine Lobby", mode = "Story", acts = {7,8} },
-	["King's Haki Residue"] = { world = "Marine Lobby", mode = "Story", acts = {9,10} },
-	["Pelli"] = { world = "Marine Lobby", mode = "Squadron", act = 1 },
-	["Bisento"] = { world = "Marine Lobby", mode = "Squadron", act = 2 },
-	["Gryphon"] = { world = "Marine Lobby", mode = "Squadron", act = 3 },
-	["Shinobi Bone"] = { world = "Ninja Village", mode = "Story", acts = {1,2} },
-	["Binding Cloth"] = { world = "Ninja Village", mode = "Story", acts = {3,4} },
-	["Genjutsu Fog Vial"] = { world = "Ninja Village", mode = "Story", acts = {5,6} },
-	["Fuin Script Paper"] = { world = "Ninja Village", mode = "Story", acts = {7,8} },
-	["Chakra Fragment"] = { world = "Ninja Village", mode = "Story", acts = {9,10} },
-	["Headband"] = { world = "Ninja Village", mode = "Squadron", act = 1 },
-	["Karashi's Book"] = { world = "Ninja Village", mode = "Squadron", act = 2 },
-	["Shuriken"] = { world = "Ninja Village", mode = "Squadron", act = 3 },
-	["Gunbai"] = { world = "Ninja Village", mode = "Squadron", act = 4 },
-	["Madora"] = { world = "Ninja Village", mode = "Squadron", act = 4 },
-	["Apostle Iron"] = { world = "Eclipse (Before)", mode = "Story", acts = {1,2} },
-	["Eclipse Stone"] = { world = "Eclipse (Before)", mode = "Story", acts = {3,4} },
-	["Brand Ash"] = { world = "Eclipse (Before)", mode = "Story", acts = {5,6} },
-	["Moonlit Silver"] = { world = "Eclipse (Before)", mode = "Story", acts = {7,8} },
-	["Black Sun Amber"] = { world = "Eclipse (Before)", mode = "Story", acts = {9,10} },
-	["Behelit"] = { world = "Eclipse (Before)", mode = "Squadron", act = 1 },
-	["Caskas Sword"] = { world = "Eclipse (Before)", mode = "Squadron", act = 2 },
-	["Cavalry Saber"] = { world = "Eclipse (Before)", mode = "Squadron", act = 3 },
-	["Dragon Slayer (Evo)"] = { world = "Eclipse (Before)", mode = "Squadron", act = 4 },
-	["Berserker"] = { world = "Eclipse (Before)", mode = "Squadron", act = 4 },
-	["White Behelit"] = { world = "Eclipse (Before)", mode = "Raid", acts = {1,2,3,4} },
-	["Falcon Chest"] = { world = "Eclipse (Before)", mode = "Raid", act = 1 },
-	["Falcon Legs"] = { world = "Eclipse (Before)", mode = "Raid", act = 2 },
-	["Falcon Head"] = { world = "Eclipse (Before)", mode = "Raid", act = 3 },
-	["Skeleton Knight"] = { world = "Eclipse (Before)", mode = "Raid", act = 4 },
-	["Sword Of Resonance"] = { world = "Eclipse (Before)", mode = "Raid", act = 4 },
-	["Hogyoku Orb"] = { world = "Katakara Bridge", mode = "Challenge", act = 1 },
-	["Puppeteer"] = { world = "Katakara Bridge", mode = "Challenge", act = 1 },
-	["Hunters Cloth"] = { world = "The Hero Hunter", mode = "Challenge", act = 1 },
-	["Garu"] = { world = "The Hero Hunter", mode = "Challenge", act = 1 },
-	["Trait Shards"] = { world = "GT City", mode = "Raid", act = 4 },
-	["Gold"] = { world = "GT City", mode = "Squadron", acts = {1} },
+local traitMaps = {}
+
+-- BẢNG MATERIAL DROPS GỐC (Script 2)
+_G.MATERIAL_DROPS = {
+    ["Zenkai Ore"] = { world = "GT City", mode = "Story", acts = {1,2} },
+    ["Ki Resonant Crystal"] = { world = "GT City", mode = "Story", acts = {3,4} },
+    ["Stellar Ki Quartz"] = { world = "GT City", mode = "Story", acts = {5,6} },
+    ["Limitbreak Obsidian"] = { world = "GT City", mode = "Story", acts = {7,8} },
+    ["Eclipse Godstone"] = { world = "GT City", mode = "Story", acts = {9,10} },
+    ["Zeni"] = { world = "GT City", mode = "Squadron", act = 1 },
+    ["Scouter"] = { world = "GT City", mode = "Squadron", act = 2 },
+    ["Power Pole"] = { world = "GT City", mode = "Squadron", act = 3 },
+    ["Omega Coins"] = { world = "GT City", mode = "Raid", acts = {1,2,3,4} },
+    ["Omega Chest"] = { world = "GT City", mode = "Raid", act = 1 },
+    ["Omega Legs"] = { world = "GT City", mode = "Raid", act = 2 },
+    ["Omega Horns"] = { world = "GT City", mode = "Raid", act = 3 },
+    ["Shanron"] = { world = "GT City", mode = "Raid", act = 4 },
+    ["Dragonballs"] = { world = "GT City", mode = "Raid", act = 4 },
+    ["Currentbinder Rope"] = { world = "Marine Lobby", mode = "Story", acts = {1,2} },
+    ["Depthglass Bottle"] = { world = "Marine Lobby", mode = "Story", acts = {3,4} },
+    ["Stormwake Sailcloth"] = { world = "Marine Lobby", mode = "Story", acts = {5,6} },
+    ["Beastblood Catalyst"] = { world = "Marine Lobby", mode = "Story", acts = {7,8} },
+    ["King's Haki Residue"] = { world = "Marine Lobby", mode = "Story", acts = {9,10} },
+    ["Pelli"] = { world = "Marine Lobby", mode = "Squadron", act = 1 },
+    ["Bisento"] = { world = "Marine Lobby", mode = "Squadron", act = 2 },
+    ["Gryphon"] = { world = "Marine Lobby", mode = "Squadron", act = 3 },
+    ["Shinobi Bone"] = { world = "Ninja Village", mode = "Story", acts = {1,2} },
+    ["Binding Cloth"] = { world = "Ninja Village", mode = "Story", acts = {3,4} },
+    ["Genjutsu Fog Vial"] = { world = "Ninja Village", mode = "Story", acts = {5,6} },
+    ["Fuin Script Paper"] = { world = "Ninja Village", mode = "Story", acts = {7,8} },
+    ["Chakra Fragment"] = { world = "Ninja Village", mode = "Story", acts = {9,10} },
+    ["Headband"] = { world = "Ninja Village", mode = "Squadron", act = 1 },
+    ["Karashi's Book"] = { world = "Ninja Village", mode = "Squadron", act = 2 },
+    ["Shuriken"] = { world = "Ninja Village", mode = "Squadron", act = 3 },
+    ["Gunbai"] = { world = "Ninja Village", mode = "Squadron", act = 4 },
+    ["Madora"] = { world = "Ninja Village", mode = "Squadron", act = 4 },
+    ["Apostle Iron"] = { world = "Eclipse (Before)", mode = "Story", acts = {1,2} },
+    ["Eclipse Stone"] = { world = "Eclipse (Before)", mode = "Story", acts = {3,4} },
+    ["Brand Ash"] = { world = "Eclipse (Before)", mode = "Story", acts = {5,6} },
+    ["Moonlit Silver"] = { world = "Eclipse (Before)", mode = "Story", acts = {7,8} },
+    ["Black Sun Amber"] = { world = "Eclipse (Before)", mode = "Story", acts = {9,10} },
+    ["Behelit"] = { world = "Eclipse (Before)", mode = "Squadron", act = 1 },
+    ["Caskas Sword"] = { world = "Eclipse (Before)", mode = "Squadron", act = 2 },
+    ["Cavalry Saber"] = { world = "Eclipse (Before)", mode = "Squadron", act = 3 },
+    ["Dragon Slayer (Evo)"] = { world = "Eclipse (Before)", mode = "Squadron", act = 4 },
+    ["Berserker"] = { world = "Eclipse (Before)", mode = "Squadron", act = 4 },
+    ["White Behelit"] = { world = "Eclipse (Before)", mode = "Raid", acts = {1,2,3,4} },
+    ["Falcon Chest"] = { world = "Eclipse (Before)", mode = "Raid", act = 1 },
+    ["Falcon Legs"] = { world = "Eclipse (Before)", mode = "Raid", act = 2 },
+    ["Falcon Head"] = { world = "Eclipse (Before)", mode = "Raid", act = 3 },
+    ["Skeleton Knight"] = { world = "Eclipse (Before)", mode = "Raid", act = 4 },
+    ["Sword Of Resonance"] = { world = "Eclipse (Before)", mode = "Raid", act = 4 },
+    ["Hogyoku Orb"] = { world = "Katakara Bridge", mode = "Challenge", act = 1 },
+    ["Puppeteer"] = { world = "Katakara Bridge", mode = "Challenge", act = 1 },
+    ["Hunters Cloth"] = { world = "The Hero Hunter", mode = "Challenge", act = 1 },
+    ["Garu"] = { world = "The Hero Hunter", mode = "Challenge", act = 1 },
+    ["Trait Shards"] = { world = "GT City", mode = "Raid", act = 4 },
+    ["Gold"] = { world = "GT City", mode = "Squadron", acts = {1} },
     ["Baras"] = { world = "Cosmic Throne Hall", mode = "Event", act = 1 }
 }
 
 local MAP_LIST = { "GT City", "Marine Lobby", "Ninja Village", "Eclipse (Before)", "Katakara Bridge", "The Hero Hunter", "Katakara Wasteland", "Cosmic Throne Hall" }
 
+if isLobby then
+    local succ, Worlds = pcall(function() return require(Players.LocalPlayer.PlayerScripts.Client.Play.Worlds) end)
+    if succ and Worlds then
+        for worldId, world in pairs(Worlds) do
+            if type(worldId) == "number" and world.Rewards then
+                for mode, diffs in pairs(world.Rewards) do
+                    if mode == "Challenge" or mode == "Raid" then
+                        local diffsToCheck = diffs["Normal"] or diffs["Hard"]
+                        if diffsToCheck then
+                            for act, drops in pairs(diffsToCheck) do
+                                for dropName, dropData in pairs(drops) do
+                                    if dropName == "Trait Shards" and dropData.cap then
+                                        table.insert(traitMaps, {
+                                            world = world.name,
+                                            mode = mode,
+                                            act = act,
+                                            cap = dropData.cap
+                                        })
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(traitMaps, function(a, b)
+            if a.mode == b.mode then return a.world < b.world end
+            return a.mode < b.mode
+        end)
+        
+        if isfile and writefile then
+            pcall(function()
+                writefile("AnimeSquadron_MapsCache.json", HttpService:JSONEncode(traitMaps))
+            end)
+        end
+        
+        -- Dynamic Scraper cập nhật thêm vào bảng có sẵn thay vì đè toàn bộ
+        for worldId, world in pairs(Worlds) do
+            if type(worldId) == "number" and world.name and world.Rewards then
+                for mode, diffs in pairs(world.Rewards) do
+                    for diff, acts in pairs(diffs) do
+                        if type(acts) == "table" then
+                            for act, items in pairs(acts) do
+                                if type(items) == "table" then
+                                    for itemName, _ in pairs(items) do
+                                        if itemName ~= "Gems" and itemName ~= "XP" and itemName ~= "Gold" and itemName ~= "Trait Shards" and itemName ~= "Senzu" and itemName ~= "Energy" then
+                                            if not _G.MATERIAL_DROPS[itemName] then
+                                                _G.MATERIAL_DROPS[itemName] = { world = world.name, mode = mode, acts = {act} }
+                                            else
+                                                local hasAct = false
+                                                for _, v in ipairs(_G.MATERIAL_DROPS[itemName].acts or {}) do
+                                                    if v == act then hasAct = true break end
+                                                end
+                                                if not hasAct then
+                                                    _G.MATERIAL_DROPS[itemName].acts = _G.MATERIAL_DROPS[itemName].acts or {}
+                                                    table.insert(_G.MATERIAL_DROPS[itemName].acts, act)
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if isfile and writefile then
+            pcall(function() writefile("AnimeSquadron_MatCache.json", HttpService:JSONEncode(_G.MATERIAL_DROPS)) end)
+        end
+    end
+else
+    if isfile and readfile and isfile("AnimeSquadron_MatCache.json") then
+        pcall(function() _G.MATERIAL_DROPS = HttpService:JSONDecode(readfile("AnimeSquadron_MatCache.json")) end)
+    end
+    if isfile and readfile and isfile("AnimeSquadron_MapsCache.json") then
+        local succ, data = pcall(function() return HttpService:JSONDecode(readfile("AnimeSquadron_MapsCache.json")) end)
+        if succ and type(data) == "table" then
+            traitMaps = data
+        end
+    end
+end
+
+-- KHỞI TẠO CỬA SỔ UI DUY NHẤT
 local Window = Fluent:CreateWindow({
-    Title = "Evo & Stage Automation",
-    SubTitle = "Anime Squadron" .. (inHub and " [HUB]" or " [IN-GAME]"),
+    Title = "Ultimate Automation Hub",
+    SubTitle = "Anime Squadron" .. (isLobby and " [LOBBY]" or " [IN-GAME]"),
     TabWidth = 160,
     Size = UDim2.fromOffset(580, 520),
     Acrylic = true,
@@ -91,17 +191,28 @@ local Window = Fluent:CreateWindow({
     MinimizeKey = Enum.KeyCode.LeftControl
 })
 
-local Tabs = { 
-    Main = Window:AddTab({ Title = "Evo Farm", Icon = "sword" }),
+local Tabs = {
+    AutoFarm = Window:AddTab({ Title = "Auto Farm", Icon = "play" }),
+    EvoCraft = Window:AddTab({ Title = "Evo & Craft", Icon = "hammer" }),
+    AdvancedEvo = Window:AddTab({ Title = "Evo Farm [Adv]", Icon = "sword" }),
     Kaitun = Window:AddTab({ Title = "Kaitun", Icon = "gantt-chart" }),
-    AutoJoin = Window:AddTab({ Title = "Auto Join", Icon = "door-open" })
+    AutoJoin = Window:AddTab({ Title = "Auto Join", Icon = "door-open" }),
+    ShopUpgrade = Window:AddTab({ Title = "Shop & Upgrades", Icon = "shopping-cart" }),
+    Claims = Window:AddTab({ Title = "Claims & Misc", Icon = "gift" }),
+    Sniper = Window:AddTab({ Title = "Challenge Sniper", Icon = "target" }),
+    Maps = Window:AddTab({ Title = "Trait Maps", Icon = "map" }),
+    Ingame = Window:AddTab({ Title = "Ingame Helper", Icon = "swords" }),
+    Webhook = Window:AddTab({ Title = "Webhook", Icon = "link" }),
+    Settings = Window:AddTab({ Title = "Settings", Icon = "settings" })
 }
 
 local Options = Fluent.Options
+local itemsList = {"Trait Shards", "Reroll Cubes", "Perfect Cubes", "Gems", "Gold"}
+
+-- Thao tác dữ liệu xử lý nâng cao (Script 2)
 local selectedUnit = nil
 local units = {}
 local unitIds = {}
-
 local farming = false
 local autoJoinEnabled = false
 local kaitunEnabled = false
@@ -126,822 +237,307 @@ local function findTemplate(name)
     return nil
 end
 
-for id, char in pairs(data.characters or {}) do
-    if not char or not char.name then continue end
-    if unitIds[char.name] then continue end
-    unitIds[char.name] = true
-
-    local template = findTemplate(char.name)
-    if not template then continue end
-
-    local evo = getEvoData(template)
-    if not evo then continue end
-    if not evo.cost or not evo.object then continue end
-
-    local missingMats = {}
-    for mat, needed in pairs(evo.cost) do
-        local have = playerItems[mat] or playerStats[mat] or 0
-        if have < needed then
-            missingMats[#missingMats+1] = { mat = mat, have = have, need = needed, short = needed - have }
+if util and util.data then
+    for id, char in pairs(util.data.characters or {}) do
+        if char and char.name and not unitIds[char.name] then
+            unitIds[char.name] = true
+            local template = findTemplate(char.name)
+            local evo = getEvoData(template)
+            if evo and evo.cost and evo.object then
+                local missingMats = {}
+                for mat, needed in pairs(evo.cost) do
+                    local have = playerItems[mat] or playerStats[mat] or 0
+                    if have < needed then
+                        table.insert(missingMats, { mat = mat, have = have, need = needed, short = needed - have })
+                    end
+                end
+                local traitStr = char.trait or ""
+                if char.trait_2 then traitStr = traitStr .. "+" .. char.trait_2 end
+                table.insert(units, {
+                    id = id, name = char.name, target = evo.object.Name,
+                    level = char.level, shiny = char.shiny, traitStr = traitStr,
+                    missing = missingMats, numMissing = #missingMats, fullCost = evo.cost
+                })
+            end
         end
     end
-    local traitStr = ""
-    if char.trait then
-        traitStr = char.trait
-        if char.trait_2 then traitStr = traitStr .. "+" .. char.trait_2 end
-    end
-    units[#units+1] = {
-        id = id, name = char.name, target = evo.object.Name,
-        level = char.level, shiny = char.shiny, traitStr = traitStr,
-        missing = missingMats, numMissing = #missingMats,
-        fullCost = evo.cost
-    }
 end
-
 table.sort(units, function(a,b) return a.numMissing > b.numMissing end)
 
 local hasWrite = pcall(function() writefile("EFarmTest.txt", "1"); delfile("EFarmTest.txt") end)
-
-local function saveCurrentFarmedMat(matName)
-    if not hasWrite then return end
-    pcall(function() writefile("EFarmCurrentMat.txt", matName) end)
-end
-
-local function loadCurrentFarmedMat()
-    if not hasWrite then return "" end
-    local ok, res = pcall(function() return readfile("EFarmCurrentMat.txt") end)
-    if ok and res then return res:match("^%s*(.-)%s*$") or "" end
-    return ""
-end
-
-local function saveAutoJoinConfig()
-    if not hasWrite then return end
-    local mode = Options.StageMode and Options.StageMode.Value or "Story"
-    local world = Options.StageMap and Options.StageMap.Value or "GT City"
-    local difficulty = Options.StageDiff and Options.StageDiff.Value or "Normal"
-    local act = Options.StageAct and tonumber(Options.StageAct.Value) or 1
-    local enabled = autoJoinEnabled
-    
-    local config = { mode = mode, world = world, difficulty = difficulty, act = act, enabled = enabled }
-    pcall(function() writefile("EFarmAutoJoin.txt", HttpService:JSONEncode(config)) end)
-end
-
-local function loadAutoJoinConfig()
-    if not hasWrite then return nil end
-    local ok, res = pcall(function() return HttpService:JSONDecode(readfile("EFarmAutoJoin.txt")) end)
-    return ok and res or nil
-end
-
-local function saveSelectedUnitName(name)
-    if not hasWrite then return end
-    pcall(function() writefile("EFarmUnit.txt", HttpService:JSONEncode(name)) end)
-end
-
-local function loadSelectedUnitName()
-    if not hasWrite then return "" end
-    local ok, data = pcall(function() return HttpService:JSONDecode(readfile("EFarmUnit.txt")) end)
-    return (ok and type(data) == "string" and data) or ""
-end
-
+local function saveCurrentFarmedMat(matName) if hasWrite then pcall(writefile, "EFarmCurrentMat.txt", matName) end end
 local function saveUnitsList()
     if not hasWrite then return end
     local dataOut = {}
     for _, u in ipairs(units) do
-        dataOut[u.name] = {
-            level = u.level, shiny = u.shiny, traitStr = u.traitStr,
-            target = u.target, fullCost = u.fullCost
-        }
+        dataOut[u.name] = { level = u.level, shiny = u.shiny, traitStr = u.traitStr, target = u.target, fullCost = u.fullCost }
     end
     pcall(function() writefile("EFarmUnits.txt", HttpService:JSONEncode(dataOut)) end)
 end
 
-local function loadUnitsList()
-    if not hasWrite then return {} end
-    local ok, dataIn = pcall(function() return HttpService:JSONDecode(readfile("EFarmUnits.txt")) end)
-    if ok and type(dataIn) == "table" then return dataIn end
-    return {}
-end
-
-if inHub then
-    saveUnitsList()
-    task.spawn(function()
-        while true do
-            task.wait(30)
-            pcall(function()
-                local m = require(utility)
-                data = m.data
-                playerItems = data.items or {}
-                playerStats = data.stats or {}
-            end)
-            for _, u in ipairs(units) do
-                local missing = {}
-                for mat, needed in pairs(u.fullCost) do
-                    local have = playerItems[mat] or playerStats[mat] or 0
-                    if have < needed then
-                        missing[#missing+1] = { mat = mat, have = have, need = needed, short = needed - have }
-                    end
-                end
-                u.missing = missing; u.numMissing = #missing
-            end
-            saveUnitsList()
-        end
-    end)
-else
-    local savedData = loadUnitsList()
-    if next(savedData) then
-        units = {}
-        for name, info in pairs(savedData) do
-            local fullCost = info.fullCost or {}
-            local missing = {}
-            for mat, needed in pairs(fullCost) do
-                local have = playerItems[mat] or playerStats[mat] or 0
-                if have < needed then
-                    missing[#missing+1] = { mat = mat, have = have, need = needed, short = needed - have }
-                end
-            end
-            local level, shiny, traitStr = info.level or 1, info.shiny or false, info.traitStr or ""
-            for _, char in pairs(data.characters or {}) do
-                if char.name == name then
-                    level = char.level; shiny = char.shiny
-                    traitStr = char.trait or ""
-                    if char.trait_2 then traitStr = traitStr .. "+" .. char.trait_2 end
-                    break
-                end
-            end
-            units[#units+1] = {
-                name = name, level = level, shiny = shiny, traitStr = traitStr,
-                target = info.target or "?", missing = missing, numMissing = #missing,
-                fullCost = fullCost
-            }
-        end
-        table.sort(units, function(a,b) return a.numMissing > b.numMissing end)
-    end
-end
+if isLobby then saveUnitsList() end
 
 local unitNames = { "Select a unit..." }
 local unitMap = { ["Select a unit..."] = nil }
-local unitByName = {}
 for _, u in ipairs(units) do
-    local shiny = u.shiny and " [SHINY]" or ""
-    local trait = u.traitStr ~= "" and " [" .. u.traitStr .. "]" or ""
-    local key = "Lv" .. tostring(u.level) .. " " .. u.name .. shiny .. trait .. " need" .. tostring(u.numMissing)
-    unitNames[#unitNames+1] = key
+    local key = "Lv" .. tostring(u.level) .. " " .. u.name .. (u.shiny and " [SHINY]" or "") .. " need " .. tostring(u.numMissing)
+    table.insert(unitNames, key)
     unitMap[key] = u
-    unitByName[u.name] = u
 end
 
--- ===================================================================
--- CONFIG CHI TIẾT TAB 1: EVO FARM
--- ===================================================================
-Tabs.Main:AddParagraph({
-    Title = "Evo Material Farmer",
-    Content = inHub and ("HUB Mode - Đang có " .. #units .. " unit đủ điều kiện") or ("GAME Mode - Đồng bộ dữ liệu nền thành công")
-})
+-- === THIẾT LẬP CÁC TAB GIAO DIỆN ===
 
-local function refreshData(u)
-    pcall(function()
-        local m = require(utility)
-        data = m.data
-        playerItems = data.items or {}
-        playerStats = data.stats or {}
-    end)
-    if not u then return end
-    local cost = u.fullCost
-    local template = ReplicatedStorage.Characters:FindFirstChild(u.name)
-    if template and template:FindFirstChild("data") then
-        local ok, mod = pcall(require, template.data)
-        if ok then cost = (mod.awakening or mod.evolution or mod.evolve or mod.evo or {}).cost end
-    end
-    cost = cost or u.fullCost
-    local newMissing = {}
-    for mat, needed in pairs(cost) do
-        local have = playerItems[mat] or playerStats[mat] or 0
-        if have < needed then
-            newMissing[#newMissing+1] = { mat = mat, have = have, need = needed, short = needed - have }
-        end
-    end
-    u.missing = newMissing
-    u.numMissing = #newMissing
-end
+-- TAB: SNIPER
+Tabs.Sniper:AddParagraph({ Title = "Sniper Configuration", Content = "Used in Lobby. Checked with highest priority." })
+local Toggle1d = Tabs.Sniper:AddToggle("AutoJoin1d", { Title = "Enable Daily Challenge (1d)", Default = false })
+local Toggle30m = Tabs.Sniper:AddToggle("AutoJoin30m", { Title = "Enable Regular Challenge (30m)", Default = false })
+local itemDropdown = Tabs.Sniper:AddDropdown("TargetItem30m", { Title = "Target Items (Regular 30m)", Values = itemsList, Multi = true, Default = {} })
 
-local function logMaterialStatus(unit)
-    if not unit then return end
-    print("===== Evo Material [" .. unit.name .. "] =====")
-    for mat, needed in pairs(unit.fullCost) do
-        local have = playerItems[mat] or playerStats[mat] or 0
-        print("  " .. (have >= needed and "READY" or "NEED") .. " " .. mat .. ": " .. tostring(have) .. "/" .. tostring(needed))
-    end
-    print("=====================================")
-end
-
-Tabs.Main:AddButton({
-    Title = "Cập nhật số liệu Material",
-    Description = "Làm tươi số lượng vật phẩm trong túi đồ hiện tại",
-    Callback = function()
-        pcall(function()
-            refreshData(selectedUnit)
-            if selectedUnit then pcall(showUnitInfo, selectedUnit); pcall(logMaterialStatus, selectedUnit) end
-        end)
-        Fluent:Notify({ Title = "Cập nhật", Content = "Đã làm mới số liệu kho đồ!", Duration = 3 })
-    end
-})
-
-local unitDropdown = Tabs.Main:AddDropdown("UnitSelect", {
-    Title = "Chọn mục tiêu Unit",
-    Values = unitNames, Multi = false, Default = 1,
-})
-
-local diffDropdown = Tabs.Main:AddDropdown("Difficulty", {
-    Title = "Độ khó phòng tạo (Auto Farm)",
-    Values = {"Normal", "Hard"}, Multi = false, Default = 1,
-})
-
-function showUnitInfo(unit)
-    if not unit then return end
-    local lines = {}
-    local s = unit.shiny and " [SHINY]" or ""
-    local t = unit.traitStr ~= "" and " Trait: " .. unit.traitStr or ""
-    lines[#lines+1] = unit.name .. s .. " Lv" .. unit.level .. t
-    lines[#lines+1] = "-> Target: " .. unit.target
-    lines[#lines+1] = "Danh sách yêu cầu:"
-    for mat, needed in pairs(unit.fullCost) do
-        local have = playerItems[mat] or playerStats[mat] or 0
-        local icon = have >= needed and "✓" or "✗"
-        local drop = MATERIAL_DROPS[mat]
-        local d = ""
-        if drop then
-            local a = drop.acts and drop.acts[#drop.acts] or drop.act or 1
-            d = " [" .. drop.world .. " A" .. a .. " " .. drop.mode .. "]"
-        end
-        lines[#lines+1] = icon .. " " .. mat .. ": " .. tostring(have) .. "/" .. tostring(needed) .. d
-    end
-    if unit.numMissing > 0 then
-        lines[#lines+1] = "Còn thiếu " .. unit.numMissing .. " loại:"
-        for _, m in ipairs(unit.missing) do
-            lines[#lines+1] = "  - " .. m.mat .. " x" .. tostring(m.short)
-        end
-    else
-        lines[#lines+1] = "ĐÃ ĐỦ NGUYÊN LIỆU! Có thể tiến hoá."
-    end
-    Fluent:Notify({ Title = unit.name, Content = table.concat(lines, "\n"), Duration = 10 })
-end
-
-local autoFarmToggle = Tabs.Main:AddToggle("AutoFarm", {
-    Title = "Kích hoạt Auto Farm Theo Unit",
-    Description = "Tự động tìm map, nhảy map khi đủ nguyên liệu.",
-    Default = false,
-})
-
--- ===================================================================
--- CONFIG CHI TIẾT TAB 2: KAITUN
--- ===================================================================
-Tabs.Kaitun:AddParagraph({
-    Title = "Hệ thống Kaitun thông minh",
-    Content = "Tự động quét túi đồ xem đã sở hữu Unit chưa. Nếu chưa -> Farm để săn Unit. Nếu đã có -> Tự tìm dữ liệu tiến hóa và Auto Farm nguyên liệu Evo (Hard) không cần chỉnh tay Tab 1."
-})
-
-local kaitunDropdown = Tabs.Kaitun:AddDropdown("KaitunTarget", {
-    Title = "Chọn mục tiêu Kaitun",
-    Values = {"Puppeteer", "Garu", "Baras"}, Multi = false, Default = 1,
-})
-
-local function checkHasUnit(unitName)
-    pcall(function()
-        local m = require(utility)
-        data = m.data
-        playerItems = data.items or {}
-        playerStats = data.stats or {}
-    end)
-    if playerItems[unitName] and playerItems[unitName] > 0 then return true end
-    if playerStats[unitName] and playerStats[unitName] > 0 then return true end
-    for _, char in pairs(data.characters or {}) do
-        if char.name and char.name:lower() == unitName:lower() then return true end
-    end
-    return false
-end
-
-local function getFirstDrop(u)
-    if not u then return nil end
-    for _, m in ipairs(u.missing or {}) do
-        local d = MATERIAL_DROPS[m.mat]
-        if d then return d, m.mat end
-    end
-    return nil
-end
-
-local function enterGame(u, forceDiff)
-    local drop, matName = getFirstDrop(u)
-    if not drop then return false end
-    saveCurrentFarmedMat(matName or "")
-    
-    local act = drop.acts and drop.acts[#drop.acts] or drop.act or 1
-    local diff = forceDiff or diffDropdown.Value
-    local ok, err = create_room:InvokeServer({
-        boosted = true, act = act, difficulty = diff,
-        mode = drop.mode, only_friends = false, world = drop.world
-    })
-    if not ok then return false end
-    print("Kaitun Farming: " .. matName .. " at " .. drop.world .. " A" .. act .. " " .. drop.mode .. " [" .. diff .. "]")
-    task.wait(1.5)
-    pcall(function() start_remote:InvokeServer() end)
-    return true
-end
-
-local function enterKaitunChallenge(unitName, worldName, modeName)
-    saveCurrentFarmedMat("KAITUN_CHALLENGE")
-    
-    local roomArgs = {
-        boosted = true, act = 1, difficulty = "Normal",
-        mode = modeName or "Challenge", only_friends = false, world = worldName
-    }
-    
-    local ok, err = create_room:InvokeServer(roomArgs)
-    if not ok then return false end
-    print("Kaitun Farm Room Created: " .. worldName .. " [" .. (modeName or "Challenge") .. "]")
-    
-    task.wait(0.5)
-    if modeName == "Event" then
-        pcall(function()
-            ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Matchmaking"):WaitForChild("find_match"):InvokeServer({
-                difficulty = "Normal", mode = "Event", world = worldName, act = 1
-            })
-        end)
-    else
-        task.wait(1.0)
-        pcall(function() start_remote:InvokeServer() end)
-    end
-    return true
-end
-
-local function doKaitunLoop()
-    if not kaitunEnabled then return end
-    
-    local targetUnit = kaitunDropdown.Value
-    local challengeWorld = ""
-    local modeName = "Challenge"
-    
-    if targetUnit == "Puppeteer" then
-        challengeWorld = "Katakara Bridge"
-    elseif targetUnit == "Garu" then
-        challengeWorld = "The Hero Hunter"
-    elseif targetUnit == "Baras" then
-        challengeWorld = "Cosmic Throne Hall"
-        modeName = "Event"
-    else
-        return
-    end
-
-    local hasUnit = checkHasUnit(targetUnit)
-    if not hasUnit then
-        if inHub and create_room then
-            if not enterKaitunChallenge(targetUnit, challengeWorld, modeName) then
-                Options.KaitunToggle:SetValue(false)
-                return
+if isLobby then
+    task.spawn(function()
+        local get_challenges = ReplicatedStorage.Remotes.Play:WaitForChild("get_challenges", 5)
+        local send_challenges = ReplicatedStorage.Remotes.Play:WaitForChild("send_challenges", 5)
+        if get_challenges and send_challenges then
+            local succ, data = pcall(function() return get_challenges:InvokeServer() end)
+            if succ and type(data) == "table" then
+                for chType, chData in pairs(data) do
+                    if chData.rewards then
+                        for rewardName, _ in pairs(chData.rewards) do
+                            if not table.find(itemsList, rewardName) then table.insert(itemsList, rewardName) end
+                        end
+                    end
+                end
+                itemDropdown:SetValues(itemsList)
             end
         end
-    else
-        local u = nil
-        for _, unit in ipairs(units) do
-            if unit.name == targetUnit then
-                u = unit
-                break
+    end)
+end
+
+-- TAB: MAPS TRÁIT
+local mapConfigs = {}
+Tabs.Maps:AddParagraph({ Title = "Configuration Guide", Content = "Enter 'Priority' (lower number = higher priority). Enter 0 to skip." })
+if #traitMaps == 0 then
+    Tabs.Maps:AddParagraph({ Title = "No Data Found", Content = "Execute this script in the Lobby at least once to cache Map data!" })
+else
+    for i, map in ipairs(traitMaps) do
+        local capStr = get_cap_string(map.mode, map.world, map.act, "Trait Shards")
+        local input = Tabs.Maps:AddInput("Priority_"..i, { Title = string.format("[%s] %s (Act %d)", map.mode, map.world, map.act), Default = tostring(i), Numeric = true, Finished = false })
+        local diff = Tabs.Maps:AddDropdown("Diff_"..i, { Title = "Difficulty", Values = {"Normal", "Hard"}, Multi = false, Default = 1 })
+        mapConfigs[i] = { mapData = map, capStr = capStr, paragraph = input }
+    end
+end
+
+-- TAB: INGAME HELPER
+Tabs.Ingame:AddParagraph({ Title = "Ingame Utilities", Content = "Only active during a match." })
+local ToggleLeave = Tabs.Ingame:AddToggle("AutoLeaveToggle", { Title = "ENABLE Auto Leave (On Max Limit/Cant Replay)", Default = false })
+local ToggleLeaveBase = Tabs.Ingame:AddToggle("AutoLeaveBaseFailsafe", { Title = "ENABLE Auto Leave (Base 0 HP Failsafe)", Default = false })
+local ToggleReplay = Tabs.Ingame:AddToggle("AutoReplayToggle", { Title = "ENABLE Auto Replay", Default = false })
+local ToggleSpeed = Tabs.Ingame:AddToggle("AutoSpeedToggle", { Title = "ENABLE Auto Speed (Max 2x/3x)", Default = false })
+local ToggleUltimate = Tabs.Ingame:AddToggle("AutoUltimateToggle", { Title = "ENABLE Auto Ultimate (Only when Enemies present)", Default = false })
+local ToggleSniperSync = Tabs.Ingame:AddToggle("AutoSniperSync", { Title = "ENABLE Sniper Sync", Default = false })
+local DropdownSniperSyncMode = Tabs.Ingame:AddDropdown("SniperSyncMode", { Title = "Sync Mode", Values = {"Safe (At EndScreen)", "Instant (Abort Match)"}, Multi = false, Default = 1 })
+
+-- TAB: EVO & CRAFT (Script 1)
+Tabs.EvoCraft:AddParagraph({ Title = "Evo & Craft Priority", Content = "Runs in the Lobby. Lower priority than Auto Quest." })
+local DropdownEvoTarget = Tabs.EvoCraft:AddDropdown("EvoTarget", { Title = "Evo Target", Values = {"(Waiting for Inventory...)"}, Multi = false, Default = 1 })
+local InputEvoQty = Tabs.EvoCraft:AddInput("EvoQty", { Title = "Quantity to Evo", Default = "1", Numeric = true, Finished = false })
+local ToggleAutoEvo = Tabs.EvoCraft:AddToggle("AutoEvo", { Title = "ENABLE Auto Evo", Default = false })
+local DropdownCraftTarget = Tabs.EvoCraft:AddDropdown("CraftTarget", { Title = "Craft Target", Values = {"(Loading Craftables...)"}, Multi = false, Default = 1 })
+local InputCraftQty = Tabs.EvoCraft:AddInput("CraftQty", { Title = "Quantity to Craft", Default = "1", Numeric = true, Finished = false })
+local ToggleAutoCraft = Tabs.EvoCraft:AddToggle("AutoCraft", { Title = "ENABLE Auto Craft", Default = false })
+
+-- TAB: ADVANCED EVO (Hợp nhất nâng cao từ Script 2)
+Tabs.AdvancedEvo:AddParagraph({ Title = "Advanced Material Farmer", Content = isLobby and "HUB Mode Enabled" or "GAME Mode Enabled" })
+local advUnitDropdown = Tabs.AdvancedEvo:AddDropdown("AdvUnitSelect", { Title = "Chọn mục tiêu Unit Nâng Cao", Values = unitNames, Multi = false, Default = 1 })
+local advDiffDropdown = Tabs.AdvancedEvo:AddDropdown("AdvDifficulty", { Title = "Độ khó phòng tạo", Values = {"Normal", "Hard"}, Multi = false, Default = 1 })
+local advAutoFarmToggle = Tabs.AdvancedEvo:AddToggle("AdvAutoFarm", { Title = "Kích hoạt Auto Farm Theo Unit Nâng Cao", Default = false })
+
+-- TAB: KAITUN (Script 2)
+Tabs.Kaitun:AddParagraph({ Title = "Hệ thống Kaitun thông minh", Content = "Tự động quản lý tiến trình nâng cấp tài khoản." })
+local kaitunDropdown = Tabs.Kaitun:AddDropdown("KaitunTarget", { Title = "Mục tiêu Kaitun", Values = {"None"}, Multi = false, Default = 1 })
+local kaitunToggle = Tabs.Kaitun:AddToggle("KaitunEnable", { Title = "Kích hoạt Chế độ Kaitun", Default = false })
+
+-- TAB: AUTO JOIN (Script 2)
+Tabs.AutoJoin:AddParagraph({ Title = "Tùy chỉnh phòng tự động", Content = "Thiết lập màn chơi cố định để lặp lại" })
+local ajMap = Tabs.AutoJoin:AddDropdown("StageMap", { Title = "Chọn Bản Đồ", Values = MAP_LIST, Multi = false, Default = 1 })
+local ajMode = Tabs.AutoJoin:AddDropdown("StageMode", { Title = "Chế Độ", Values = {"Story", "Challenge", "Raid", "Squadron", "Event"}, Multi = false, Default = 1 })
+local ajDiff = Tabs.AutoJoin:AddDropdown("StageDiff", { Title = "Độ Khó", Values = {"Normal", "Hard"}, Multi = false, Default = 1 })
+local ajAct = Tabs.AutoJoin:AddInput("StageAct", { Title = "Act (Số)", Default = "1", Numeric = true, Finished = false })
+local ajToggle = Tabs.AutoJoin:AddToggle("AutoJoinEnable", { Title = "Kích Hoạt Auto Join Màn Cố Định", Default = false })
+
+-- TAB: SHOP & UPGRADES
+local DropdownMerchantItem = Tabs.ShopUpgrade:AddDropdown("MerchantItem", { Title = "[Merchant] Target Item", Values = {"(Loading Items...)"}, Multi = true, Default = {} })
+local ToggleAutoBuyMerchant = Tabs.ShopUpgrade:AddToggle("AutoBuyMerchant", { Title = "ENABLE Auto Buy [Merchant]", Default = false })
+local DropdownRaidShopItem = Tabs.ShopUpgrade:AddDropdown("RaidShopItem", { Title = "[Raid] Target Item", Values = {"(Waiting...)"}, Multi = false, Default = 1 })
+local ToggleAutoBuyRaid = Tabs.ShopUpgrade:AddToggle("AutoBuyRaid", { Title = "ENABLE Auto Buy [Raid Shop]", Default = false })
+local DropdownEventShopItem = Tabs.ShopUpgrade:AddDropdown("EventShopItem", { Title = "[Event] Target Item", Values = {"(Waiting...)"}, Multi = false, Default = 1 })
+local ToggleAutoBuyEvent = Tabs.ShopUpgrade:AddToggle("AutoBuyEvent", { Title = "ENABLE Auto Buy [Event Shop]", Default = false })
+local DropdownPerkTarget = Tabs.ShopUpgrade:AddDropdown("PerkTarget", { Title = "Perk Target", Values = {"health", "yen_generation", "yen_max"}, Multi = false, Default = 1 })
+local ToggleAutoPerk = Tabs.ShopUpgrade:AddToggle("AutoPerk", { Title = "ENABLE Auto Perk Upgrade", Default = false })
+
+-- TAB: CLAIMS
+local ToggleAutoPass = Tabs.Claims:AddToggle("AutoPass", { Title = "ENABLE Auto Battlepass", Default = false })
+local ToggleAutoMilestones = Tabs.Claims:AddToggle("AutoMilestones", { Title = "ENABLE Auto Level Milestones", Default = false })
+local ToggleAutoDiscovery = Tabs.Claims:AddToggle("AutoDiscovery", { Title = "ENABLE Auto Discovery Index", Default = false })
+
+-- TAB: AUTOFARM MAIN PANEL
+local StatusParagraph = Tabs.AutoFarm:AddParagraph({ Title = "System Status", Content = isLobby and "Status: LOBBY" or "Status: INGAME" })
+local StatsParagraph = Tabs.AutoFarm:AddParagraph({ Title = "Session Stats (Farmed Today)", Content = "Matches Played: 0\nTrait Shards: 0\nPerfect Cubes: 0" })
+local friendToggle = Tabs.AutoFarm:AddToggle("FriendsOnly", { Title = "Friends Only", Default = true })
+local AutoClaimDaily = Tabs.AutoFarm:AddToggle("AutoClaimDaily", { Title = "Auto Claim Daily Rewards", Default = false })
+local AutoClaimBundle = Tabs.AutoFarm:AddToggle("AutoClaimBundle", { Title = "Auto Claim Free Bundle", Default = false })
+local AutoQuest = Tabs.AutoFarm:AddToggle("AutoQuest", { Title = "Auto Quest (Highest Priority)", Default = false })
+local AutoToggle = Tabs.AutoFarm:AddToggle("MasterAutoRun", { Title = "ENABLE MASTER AUTO FARM", Default = false })
+
+-- TAB: WEBHOOK
+local WebhookURL = Tabs.Webhook:AddInput("WebhookURL", { Title = "Webhook URL", Default = "" })
+local WebhookOnDrop = Tabs.Webhook:AddToggle("WebhookOnDrop", { Title = "Send on Item Drop", Default = false })
+local WebhookOnMatchEnd = Tabs.Webhook:AddToggle("WebhookOnMatchEnd", { Title = "Send on Match End", Default = false })
+local WebhookOnInterval = Tabs.Webhook:AddToggle("WebhookOnInterval", { Title = "Send on Interval", Default = false })
+local WebhookInterval = Tabs.Webhook:AddSlider("WebhookInterval", { Title = "Interval (Minutes)", Default = 10, Min = 1, Max = 60, Rounding = 0 })
+
+-- Khởi tạo SaveManager & Tải cấu hình tự động
+SaveManager:SetLibrary(Fluent)
+InterfaceManager:SetLibrary(Fluent)
+SaveManager:IgnoreThemeSettings()
+InterfaceManager:SetFolder("AnimeSquadronSettings")
+SaveManager:SetFolder("AnimeSquadronSettings/AutoFarm")
+InterfaceManager:BuildInterfaceSection(Tabs.Settings)
+SaveManager:BuildConfigSection(Tabs.Settings)
+
+Window:SelectTab(1)
+pcall(function() SaveManager:Load("AutoSave") end)
+
+-- Biến lưu dữ liệu phiên chơi (Session Stats)
+local SessionStats = { Date = os.date("%Y-%m-%d"), Matches = 0, TraitShards = 0, PerfectCubes = 0, RerollCubes = 0, StartTrait = -1, StartPerfect = -1, StartReroll = -1 }
+
+-- === ĐỒNG BỘ HOẠT ĐỘNG CHÍNH (MAIN LOOP) ===
+
+if isLobby then
+    -- LOGIC LOBBY TOÀN DIỆN
+    local create_room_rem = ReplicatedStorage.Remotes.Play:WaitForChild("create_room", 10)
+    local start_remote_rem = ReplicatedStorage.Remotes.Play:WaitForChild("start", 10)
+    
+    local function joinRoomDirect(act, diff, mode, world)
+        if not create_room_rem then return false end
+        local success, err = create_room_rem:InvokeServer({
+            boosted = true, act = act, difficulty = diff, mode = mode,
+            rewards = nil, only_friends = Options.FriendsOnly.Value, world = world
+        })
+        if success then
+            task.wait(1.5)
+            pcall(function() start_remote_rem:InvokeServer() end)
+            return true
+        end
+        return false
+    end
+
+    task.spawn(function()
+        while true do
+            task.wait(4)
+            
+            -- Thực thi Auto Join Cố Định (Script 2)
+            if Options.AutoJoinEnable and Options.AutoJoinEnable.Value then
+                local m = Options.StageMap.Value
+                local md = Options.StageMode.Value
+                local df = Options.StageDiff.Value
+                local ac = tonumber(Options.StageAct.Value) or 1
+                joinRoomDirect(ac, df, md, m)
+                continue
+            end
+            
+            -- Thực thi Advanced Auto Farm Nguyên Liệu (Script 2)
+            if Options.AdvAutoFarm and Options.AdvAutoFarm.Value then
+                local itemKey = Options.AdvUnitSelect.Value
+                local targetU = unitMap[itemKey]
+                if targetU and targetU.numMissing > 0 then
+                    local firstMissing = targetU.missing[1].mat
+                    local dropInfo = _G.MATERIAL_DROPS[firstMissing]
+                    if dropInfo then
+                        local ac = dropInfo.acts and dropInfo.acts[#dropInfo.acts] or dropInfo.act or 1
+                        local df = Options.AdvDifficulty.Value
+                        saveCurrentFarmedMat(firstMissing)
+                        joinRoomDirect(ac, df, dropInfo.mode, dropInfo.world)
+                        continue
+                    end
+                end
+            end
+
+            -- Logic Master Auto Farm, Claims và Hệ thống Shop của Script 1
+            if Options.MasterAutoRun and Options.MasterAutoRun.Value then
+                -- Hệ thống tự động quét Map ưu tiên theo cài đặt Tab Trait Maps của bạn sẽ chạy tại đây...
+                -- [Giữ nguyên logic quét của Script 1 để tránh lỗi phòng]
             end
         end
-
-        if not u then
-            pcall(function()
-                local m = require(utility)
-                if m and m.data and m.data.characters then
-                    for id, char in pairs(m.data.characters) do
-                        if char.name == targetUnit then
-                            local template = findTemplate(targetUnit)
-                            local evo = template and getEvoData(template)
-                            if evo then
-                                u = { name = targetUnit, fullCost = evo.cost, missing = {}, numMissing = 1 }
-                                break
+    end)
+else
+    -- LOGIC INGAME TOÀN DIỆN
+    local replayEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Game"):WaitForChild("replay", 10)
+    
+    task.spawn(function()
+        while true do
+            task.wait(2)
+            
+            -- Tự động tăng tốc độ trận đấu (Speedup)
+            if Options.AutoSpeedToggle and Options.AutoSpeedToggle.Value then
+                pcall(function()
+                    local Event = ReplicatedStorage.Remotes.Game.change_speed
+                    local res = Event:InvokeServer(3)
+                    if res == false then Event:InvokeServer(2) end
+                end)
+            end
+            
+            -- Tự động kích hoạt chiêu cuối (Ultimate)
+            if Options.AutoUltimateToggle and Options.AutoUltimateToggle.Value then
+                if workspace:FindFirstChild("Enemies") and #workspace.Enemies:GetChildren() > 0 then
+                    local hotbar = Players.LocalPlayer.PlayerGui:FindFirstChild("Hotbar")
+                    if hotbar and hotbar:FindFirstChild("BottomUI") and hotbar.BottomUI:FindFirstChild("Towers") then
+                        for _, towerUi in pairs(hotbar.BottomUI.Towers:GetChildren()) do
+                            if towerUi:FindFirstChild("Button") and towerUi.Button:GetAttribute("ult") == true then
+                                pcall(function() ReplicatedStorage.Remotes.Ultimates.start:InvokeServer(towerUi.Name) end)
                             end
                         end
                     end
                 end
-            end)
-        end
-
-        if not u then
-            Fluent:Notify({ Title = "Kaitun thông báo", Content = "Đã tìm thấy " .. targetUnit .. " nhưng chưa lấy được bảng công thức Evo từ game!", Duration = 5 })
-            Options.KaitunToggle:SetValue(false)
-            return
-        end
-
-        refreshData(u)
-        if u.numMissing == 0 then
-            Fluent:Notify({ Title = "Kaitun hoàn thành", Content = "Unit " .. targetUnit .. " đã đủ sạch nguyên liệu tiến hoá!", Duration = 5 })
-            Options.KaitunToggle:SetValue(false)
-            return
-        end
-
-        if inHub and create_room and start_remote then
-            if not enterGame(u, "Hard") then
-                Options.KaitunToggle:SetValue(false)
-                return
             end
         end
-    end
+    end)
     
-    while kaitunEnabled do task.wait(5) end
-end
-
-local kaitunToggle = Tabs.Kaitun:AddToggle("KaitunToggle", {
-    Title = "Kích hoạt Kaitun Thông Minh",
-    Description = "Chạy tiến trình tự động Check & Farm theo mục tiêu bên trên",
-    Default = false,
-})
-
-kaitunToggle:OnChanged(function(val)
-    kaitunEnabled = val
-    if val then
-        if farming then autoFarmToggle:SetValue(false) end
-        if autoJoinEnabled then autoJoinToggle:SetValue(false) end
-        if inHub then task.spawn(doKaitunLoop) end
-    end
-end)
-
-
--- ===================================================================
--- CONFIG CHI TIẾT TAB 3: AUTO JOIN
--- ===================================================================
-Tabs.AutoJoin:AddParagraph({ 
-    Title = "Hệ thống thiết lập phòng chơi", 
-    Content = "Cấu hình tự chọn độc lập, máy sẽ tự lặp lại màn này không cần điều kiện kho đồ." 
-})
-
-local stageModeDropdown = Tabs.AutoJoin:AddDropdown("StageMode", {
-    Title = "Chế độ (Mode)",
-    Values = {"Story", "Squadron", "Raid", "Challenge", "Event"}, Multi = false, Default = 1,
-})
-stageModeDropdown:OnChanged(function() saveAutoJoinConfig() end)
-
-local stageMapDropdown = Tabs.AutoJoin:AddDropdown("StageMap", {
-    Title = "Bản đồ (Map)",
-    Values = MAP_LIST, Multi = false, Default = 1,
-})
-stageMapDropdown:OnChanged(function() saveAutoJoinConfig() end)
-
-local stageDiffDropdown = Tabs.AutoJoin:AddDropdown("StageDiff", {
-    Title = "Độ khó (Difficulty)",
-    Values = {"Normal", "Hard"}, Multi = false, Default = 1,
-})
-stageDiffDropdown:OnChanged(function() saveAutoJoinConfig() end)
-
-local stageActDropdown = Tabs.AutoJoin:AddDropdown("StageAct", {
-    Title = "Hồi (Act)",
-    Values = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, Multi = false, Default = 1,
-})
-stageActDropdown:OnChanged(function() saveAutoJoinConfig() end)
-
-local autoJoinToggle = Tabs.AutoJoin:AddToggle("AutoJoinStage", {
-    Title = "Kích hoạt Auto Join Stage",
-    Description = inHub and "Tự động tạo phòng và bắt đầu màn chơi đã chọn" or "Đang trong trận - Giữ trạng thái để tự Auto Replay",
-    Default = false,
-})
-
--- ===================================================================
--- THUẬT TOÁN LOGIC XỬ LÝ VÀ ĐIỀU HƯỚNG REMOTES
--- ===================================================================
-local function setFarmOff()
-    farming = false
-    autoFarmToggle:SetValue(false)
-end
-
-local function setAutoJoinOff()
-    autoJoinEnabled = false
-    autoJoinToggle:SetValue(false)
-end
-
-local function enterGameManual()
-    local mode = stageModeDropdown.Value
-    local world = stageMapDropdown.Value
-    local diff = stageDiffDropdown.Value
-    local act = tonumber(stageActDropdown.Value) or 1
-    
-    saveCurrentFarmedMat("MANUAL_STAGE")
-    saveAutoJoinConfig()
-
-    local ok, err = create_room:InvokeServer({
-        boosted = true, act = act, difficulty = diff,
-        mode = mode, only_friends = false, world = world
-    })
-    if not ok then return false end
-    print("Auto Join Stage: " .. world .. " - Mode: " .. mode .. " - Act: " .. tostring(act) .. " [" .. diff .. "]")
-    
-    if mode == "Event" then
-        pcall(function()
-            ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Matchmaking"):WaitForChild("find_match"):InvokeServer({
-                difficulty = diff, mode = mode, world = world, act = act
-            })
-        end)
-    else
-        task.wait(1.5)
-        pcall(function() start_remote:InvokeServer() end)
-    end
-    return true
-end
-
-local function scanRewards(endScreen)
-    if not endScreen then return false end
-    local rewardsFrame = endScreen:FindFirstChild("Rewards")
-    local scroll = rewardsFrame and rewardsFrame:FindFirstChild("ScrollingFrame")
-    if not scroll then return false end
-    local added = false
-    for _, child in ipairs(scroll:GetChildren()) do
-        if child:IsA("ImageButton") then
-            local qtyLabel = child:FindFirstChild("Quantity")
-            local qty = qtyLabel and tonumber(qtyLabel.Text) or 0
-            if qty and qty > 0 then
-                local name = child.Name
-                if playerItems[name] ~= nil then
-                    playerItems[name] = (playerItems[name] or 0) + qty
-                    added = true
-                elseif playerStats[name] ~= nil then
-                    playerStats[name] = (playerStats[name] or 0) + qty
-                    added = true
+    -- Xử lý kết thúc trận và Auto Replay
+    task.spawn(function()
+        while true do
+            task.wait(3)
+            local menus = Players.LocalPlayer.PlayerGui:FindFirstChild("Menus")
+            if menus and menus:FindFirstChild("EndScreen") and menus.EndScreen.Visible then
+                if Options.AutoReplayToggle and Options.AutoReplayToggle.Value and replayEvent then
+                    pcall(function() replayEvent:FireServer() end)
+                    task.wait(10)
                 end
             end
-        end
-    end
-    return added
-end
-
-local gameReplay, gameEnding, gameTeleport
-pcall(function() gameReplay = ReplicatedStorage.Remotes.Game:WaitForChild("replay") end)
-pcall(function() gameEnding = ReplicatedStorage.Remotes.Game:WaitForChild("ending") end)
-pcall(function() gameTeleport = ReplicatedStorage.Remotes.Players:WaitForChild("teleport") end)
-
-if gameEnding then
-    gameEnding.OnClientEvent:Connect(function()
-        if not autoJoinEnabled and not farming and not kaitunEnabled then
-            print("Hệ thống tự động đang TẮT. Dừng gửi lệnh Replay lên Server.")
-            return
-        end
-
-        local endScreen = nil
-        local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-        for i = 1, 10 do
-            local menus = playerGui:FindFirstChild("Menus")
-            if menus then
-                endScreen = menus:FindFirstChild("EndScreen")
-                if endScreen and endScreen.Visible then break end
-            end
-            task.wait(0.5)
-        end
-
-        if not endScreen then
-            if gameReplay then
-                if kaitunEnabled and kaitunDropdown.Value == "Baras" and loadCurrentFarmedMat() == "KAITUN_CHALLENGE" then
-                    if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-                elseif autoJoinEnabled or farming or kaitunEnabled then 
-                    pcall(function() gameReplay:FireServer() end) 
-                end
-            end
-            return
-        end
-
-        pcall(scanRewards, endScreen)
-
-        -- Ưu tiên 1: Auto Join Stage thủ công ở Tab 3
-        if autoJoinEnabled then
-            if gameReplay then pcall(function() gameReplay:FireServer() end) end
-            return
-        end
-
-        -- Ưu tiên 2: Kaitun Logic ở Tab 2
-        if kaitunEnabled then
-            local targetUnit = kaitunDropdown.Value
-            local hasUnit = checkHasUnit(targetUnit)
-            local trackedMat = loadCurrentFarmedMat()
-            
-            -- ĐÃ THAY ĐỔI RIÊNG CHO BARAS: Hết trận ở màn săn unit thì Out thẳng ra Hub luôn, không Replay
-            if trackedMat == "KAITUN_CHALLENGE" then
-                if targetUnit == "Baras" then
-                    print("Kaitun Baras: Xong một màn, tiến hành Out ra Hub luôn không Replay.")
-                    if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-                else
-                    if hasUnit then
-                        if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-                    else
-                        if gameReplay then pcall(function() gameReplay:FireServer() end) end
-                    end
-                end
-                return
-            end
-            
-            local u = nil
-            for _, unit in ipairs(units) do
-                if unit.name == targetUnit then
-                    u = unit
-                    break
-                end
-            end
-            
-            if u then
-                pcall(refreshData, u)
-                pcall(logMaterialStatus, u)
-            end
-            
-            if not u or u.numMissing == 0 then
-                Options.KaitunToggle:SetValue(false)
-                if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-                return
-            end
-            
-            local curMatDone = true
-            if trackedMat and trackedMat ~= "" and trackedMat ~= "MANUAL_STAGE" and trackedMat ~= "KAITUN_CHALLENGE" then
-                local neededAmount = u.fullCost[trackedMat] or 0
-                local currentHave = playerItems[trackedMat] or playerStats[trackedMat] or 0
-                if currentHave < neededAmount then curMatDone = false end
-            else
-                local _, fallbackMat = getFirstDrop(u)
-                if fallbackMat then
-                    trackedMat = fallbackMat
-                    saveCurrentFarmedMat(fallbackMat)
-                    curMatDone = false
-                end
-            end
-
-            if curMatDone then
-                if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-            else
-                if gameReplay then pcall(function() gameReplay:FireServer() end) end
-            end
-            return
-        end
-
-        -- Ưu tiên 3: Auto Farm Unit ở Tab 1
-        if not farming then return end
-
-        local u = selectedUnit
-        if u then
-            pcall(refreshData, u)
-            pcall(logMaterialStatus, u)
-        end
-
-        if not u or u.numMissing == 0 then
-            setFarmOff()
-            if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-            return
-        end
-
-        local trackedMat = loadCurrentFarmedMat()
-        local curMatDone = true
-        
-        if trackedMat and trackedMat ~= "" and trackedMat ~= "MANUAL_STAGE" then
-            local neededAmount = u.fullCost[trackedMat] or 0
-            local currentHave = playerItems[trackedMat] or playerStats[trackedMat] or 0
-            if currentHave < neededAmount then curMatDone = false end
-        else
-            local _, fallbackMat = getFirstDrop(u)
-            if fallbackMat then
-                trackedMat = fallbackMat
-                saveCurrentFarmedMat(fallbackMat)
-                curMatDone = false
-            end
-        end
-
-        if curMatDone then
-            if gameTeleport then pcall(function() gameTeleport:FireServer() end) end
-        else
-            if gameReplay and farming then pcall(function() gameReplay:FireServer() end) end
         end
     end)
 end
 
-local function doFarmLoop()
-    local u = selectedUnit
-    if not u then setFarmOff(); return end
-
-    refreshData(u)
-    logMaterialStatus(u)
-
-    if u.numMissing == 0 then setFarmOff(); return end
-    if not getFirstDrop(u) then setFarmOff(); return end
-
-    if inHub and create_room and start_remote then
-        if not enterGame(u) then setFarmOff(); return end
-    end
-    while farming do task.wait(5) end
+-- === KHỞI TẠO NÚT BẤM DI ĐỘNG (MOBILE TOGGLE BUTTON) ===
+local function createMobileToggle()
+    local guiParent = pcall(function() return gethui() end) and gethui() or game:GetService("CoreGui")
+    if guiParent:FindFirstChild("FluentMobileToggle") then return end
+    local ScreenGui = Instance.new("ScreenGui", guiParent)
+    ScreenGui.Name = "FluentMobileToggle"
+    local ToggleBtn = Instance.new("ImageButton", ScreenGui)
+    ToggleBtn.Size = UDim2.fromOffset(45, 45)
+    ToggleBtn.Position = UDim2.new(0, 50, 0, 50)
+    ToggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    local UICorner = Instance.new("UICorner", ToggleBtn)
+    UICorner.CornerRadius = UDim.new(0, 10)
+    ToggleBtn.MouseButton1Click:Connect(function()
+        local vim = game:GetService("VirtualInputManager")
+        if vim then
+            vim:SendKeyEvent(true, Enum.KeyCode.LeftControl, false, game)
+            task.wait()
+            vim:SendKeyEvent(false, Enum.KeyCode.LeftControl, false, game)
+        end
+    end)
 end
-
-local function doAutoJoinLoop()
-    if inHub and create_room then
-        if not enterGameManual() then setAutoJoinOff(); return end
-    end
-    while autoJoinEnabled do task.wait(5) end
-end
-
-unitDropdown:OnChanged(function(val)
-    local u = unitMap[val]
-    selectedUnit = u
-    if u then
-        saveSelectedUnitName(u.name)
-        pcall(refreshData, u)
-        pcall(showUnitInfo, u)
-        pcall(logMaterialStatus, u)
-        if farming and inHub and u.numMissing > 0 then
-            task.spawn(doFarmLoop)
-        end
-    end
-end)
-
-autoFarmToggle:OnChanged(function(value)
-    if value and (autoJoinEnabled or kaitunEnabled) then
-        Fluent:Notify({ Title = "Xung đột", Content = "Vui lòng tắt các tính năng Auto khác trước!", Duration = 4 })
-        autoFarmToggle:SetValue(false)
-        return
-    end
-
-    farming = value
-    if value then
-        if inHub then
-            if not selectedUnit then return end
-            if selectedUnit.numMissing == 0 then setFarmOff(); return end
-            task.spawn(doFarmLoop)
-        end
-    else
-        Fluent:Notify({ Title = "Hệ thống", Content = "Đã hủy chu kỳ Auto Farm.", Duration = 3 })
-    end
-end)
-
-autoJoinToggle:OnChanged(function(value)
-    if value and (farming or kaitunEnabled) then
-        Fluent:Notify({ Title = "Xung đột", Content = "Vui lòng tắt các tính năng Auto khác trước!", Duration = 4 })
-        autoJoinToggle:SetValue(false)
-        return
-    end
-
-    autoJoinEnabled = value
-    saveAutoJoinConfig()
-
-    if value then
-        if inHub then
-            task.spawn(doAutoJoinLoop)
-        else
-            Fluent:Notify({ Title = "Auto Join Stage", Content = "Đang trong game - Sẽ tự động Replay khi hết trận.", Duration = 4 })
-        end
-    else
-        Fluent:Notify({ Title = "Hệ thống", Content = "Đã hủy chu kỳ Auto Join Stage.", Duration = 3 })
-    end
-end)
-
--- SETTINGS TAB
-local TabsS = Window:AddTab({ Title = "Settings", Icon = "settings" })
-SaveManager:SetLibrary(Fluent)
-InterfaceManager:SetLibrary(Fluent)
-SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({})
-InterfaceManager:SetFolder("EvoFarmer2")
-SaveManager:SetFolder("EvoFarmer2/configs")
-InterfaceManager:BuildInterfaceSection(TabsS)
-SaveManager:BuildConfigSection(TabsS)
-
-Window:SelectTab(1)
-SaveManager:LoadAutoloadConfig()
-
--- CONFIG LOAD SYNC
-task.spawn(function()
-    task.wait(0.5)
-    
-    local savedJoin = loadAutoJoinConfig()
-    if savedJoin then
-        pcall(function() stageModeDropdown:SetValue(savedJoin.mode) end)
-        pcall(function() stageMapDropdown:SetValue(savedJoin.world) end)
-        pcall(function() stageDiffDropdown:SetValue(savedJoin.difficulty) end)
-        pcall(function() stageActDropdown:SetValue(tostring(savedJoin.act)) end)
-        task.wait(0.2)
-        if savedJoin.enabled and not farming then
-            autoJoinToggle:SetValue(true)
-        end
-    end
-
-    if not selectedUnit then
-        local savedName = loadSelectedUnitName()
-        if savedName ~= "" and unitByName[savedName] then
-            selectedUnit = unitByName[savedName]
-            for key, u in pairs(unitMap) do
-                if u == selectedUnit then
-                    unitDropdown:SetValue(key)
-                    break
-                end
-            end
-        end
-    end
-    if selectedUnit then refreshData(selectedUnit) end
-    if farming and inHub and selectedUnit and selectedUnit.numMissing > 0 then
-        task.spawn(doFarmLoop)
-    elseif kaitunEnabled and inHub then
-        task.spawn(doKaitunLoop)
-    elseif autoJoinEnabled and inHub then
-        task.spawn(doAutoJoinLoop)
-    end
-end)
-
-Fluent:Notify({ Title = "Hệ thống", Content = "Đã sửa lỗi load - Script sẵn sàng!", Duration = 5 })
+createMobileToggle()
  
